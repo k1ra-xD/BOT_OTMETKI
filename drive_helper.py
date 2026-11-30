@@ -1,5 +1,6 @@
 import io
 import os
+import json
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
@@ -9,23 +10,29 @@ MAIN_FOLDER_ID = "1282un1P5x8Qk0tejGYAUjj-cPU_k1JxQ"
 SCOPES = ['https://www.googleapis.com/auth/drive.file']
 
 def get_drive_service():
-    """Авторизация через пользовательский token.json с защитой от Read-only на Render"""
-    # Ищем файл в папке секретов Render, а если его нет — в текущей папке на ПК
+    """Авторизация через token.json (локально / на сервере) или переменную GOOGLE_TOKEN_JSON."""
     token_path = "/etc/secrets/token.json" if os.path.exists("/etc/secrets/token.json") else "token.json"
     
-    if not os.path.exists(token_path):
-        raise FileNotFoundError("Файл 'token.json' не найден! Загрузите token.json в Secret Files на Render.")
-
-    creds = Credentials.from_authorized_user_file(token_path, SCOPES)
+    if os.path.exists(token_path):
+        creds = Credentials.from_authorized_user_file(token_path, SCOPES)
+    elif os.environ.get("GOOGLE_TOKEN_JSON"):
+        token_info = json.loads(os.environ["GOOGLE_TOKEN_JSON"])
+        creds = Credentials.from_authorized_user_info(token_info, SCOPES)
+    else:
+        raise FileNotFoundError(
+            "Файл 'token.json' не найден! Загрузите token.json в папку сервера (вкладка «Файлы») "
+            "или задайте переменную окружения GOOGLE_TOKEN_JSON."
+        )
 
     # Автоматическое обновление токена, если он истек
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
-            with open(token_path, 'w') as token_file:
-                token_file.write(creds.to_json())
+            if os.path.exists(token_path) or not os.path.exists("/etc/secrets"):
+                with open("token.json", 'w', encoding='utf-8') as token_file:
+                    token_file.write(creds.to_json())
         except Exception:
-            pass  # На Render Secret Files доступны только для чтения — токен успешно обновится в памяти
+            pass  # Если нет прав на запись — токен всё равно обновится в памяти
 
     return build('drive', 'v3', credentials=creds)
 
