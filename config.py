@@ -1,7 +1,10 @@
 import os
 from datetime import timezone, timedelta
+from dotenv import load_dotenv
 
-TOKEN = os.environ.get("BOT_TOKEN", "8932791447:AAGB5HfDMv1Jq7yMwVwko9YVl7rubu7F3tM")
+load_dotenv()
+
+TOKEN = os.environ.get("BOT_TOKEN", "8932791447:AAFtDvbJvjze--s54gxOxcM08pVGPbemIpo")
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", 
     "mysql://u1962_P3X4q5cOaC:CSGN0uttr!VqxpO7Ts8n!73p@ast.altyn.games:13306/s1962_schedule"
