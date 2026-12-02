@@ -1,4 +1,5 @@
 import os
+import html
 import asyncio
 import traceback
 from datetime import datetime, timedelta
@@ -41,10 +42,10 @@ async def global_error_handler(event: ErrorEvent, bot: Bot):
 
     error_report = (
         f"🚨 <b>Внимание! Ошибка в боте!</b>\n\n"
-        f"👤 <b>Пользователь:</b> {user_name} (ID: <code>{user_id}</code>)\n"
-        f"🕹 <b>Действие:</b> {action_info}\n\n"
-        f"⚠️ <b>Ошибка:</b>\n<pre>{type(exception).__name__}: {exception}</pre>\n\n"
-        f"📜 <b>Трейсбэк:</b>\n<pre>{tb_str}</pre>"
+        f"👤 <b>Пользователь:</b> {html.escape(str(user_name))} (ID: <code>{user_id}</code>)\n"
+        f"🕹 <b>Действие:</b> {html.escape(str(action_info))}\n\n"
+        f"⚠️ <b>Ошибка:</b>\n<pre>{html.escape(type(exception).__name__)}: {html.escape(str(exception))}</pre>\n\n"
+        f"📜 <b>Трейсбэк:</b>\n<pre>{html.escape(tb_str)}</pre>"
     )
 
     try:
@@ -207,6 +208,7 @@ async def main():
 
     asyncio.create_task(start_cloudflared_tunnel(port, bot))
 
+    await bot.delete_webhook(drop_pending_updates=False)
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
