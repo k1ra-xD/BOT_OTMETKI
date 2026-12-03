@@ -3,6 +3,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 from aiogram import Bot, Router, F, BaseMiddleware
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -62,18 +63,22 @@ def calculate_distance(lat1, lon1, lat2, lon2):
 
 # Middleware проверки бана
 class BannedMiddleware(BaseMiddleware):
-    async def __call__(self, handler, event: Message, data):
+    async def __call__(self, handler, event, data):
         user = data.get("event_from_user")
-        if user and user.id != ADMIN_ID:
-            async with get_db_pool().acquire() as conn:
+        pool = get_db_pool()
+        if user and user.id != ADMIN_ID and pool:
+            async with pool.acquire() as conn:
                 banned = await conn.fetchrow("SELECT telegram_id FROM banned_users WHERE telegram_id = $1", user.id)
             if banned:
                 if isinstance(event, Message):
                     await event.answer("⛔️ Доступ закрыт. Вы заблокированы администратором.", reply_markup=ReplyKeyboardRemove())
+                elif isinstance(event, CallbackQuery):
+                    await event.answer("⛔️ Доступ закрыт. Вы заблокированы администратором.", show_alert=True)
                 return
         return await handler(event, data)
 
 router.message.middleware(BannedMiddleware())
+router.callback_query.middleware(BannedMiddleware())
 
 # Клавиатура СТУДЕНТА
 student_main_kb = ReplyKeyboardMarkup(
@@ -203,6 +208,7 @@ async def format_day_schedule(conn, day_code: int) -> str:
 @router.callback_query(F.data.startswith("sched_"))
 async def process_schedule_callback(callback: CallbackQuery):
     now = datetime.now(ASTANA_TZ)
+    text = ""
     async with get_db_pool().acquire() as conn:
         if callback.data == "sched_today":
             text = await format_day_schedule(conn, now.weekday())
@@ -212,8 +218,14 @@ async def process_schedule_callback(callback: CallbackQuery):
             text = "📅 <b>Расписание на всю неделю:</b>\n\n"
             for d in range(5):
                 text += await format_day_schedule(conn, d) + "\n"
-        
-        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=schedule_inline_kb)
+
+    if text:
+        try:
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=schedule_inline_kb)
+        except TelegramBadRequest as e:
+            if "message is not modified" not in str(e):
+                raise
+
     await callback.answer()
 
 # Авто-обновление расписания
@@ -637,7 +649,12 @@ async def run_broadcast(bot: Bot, admin_chat_id: int, text_to_send: str):
     )
 
 # Загрузка расписания через Excel-файл напрямую от админа (обход блокировки 403)
-@router.message(F.from_user.id == ADMIN_ID, F.document, F.document.file_name.lower().endswith((".xlsx", ".xls")))
+@router.message(
+    F.from_user.id == ADMIN_ID,
+    F.document,
+    F.document.file_name,
+    F.document.file_name.lower().endswith((".xlsx", ".xls"))
+)
 async def admin_upload_schedule_excel(message: Message, bot: Bot):
     status_msg = await message.answer("⏳ Скачиваю и обрабатываю файл расписания...")
     
@@ -646,7 +663,7 @@ async def admin_upload_schedule_excel(message: Message, bot: Bot):
         downloaded_file = await bot.download_file(tg_file.file_path)
         
         # Сохраняем как локальный файл расписания
-        with open(LOCAL_FILE_NAME, "wb") as f: # обратите внимание: "wb"
+        with open(LOCAL_FILE_NAME, "wb") as f:
             f.write(downloaded_file.getvalue())
 
         # Парсим через parser.py
